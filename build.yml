@@ -1,0 +1,712 @@
+# ودجت إنجاز التجريبي: ينشئ مشروع أندرويد صغير ويبني منه APK
+# الاستخدام: أنشئ ملفاً في المستودع باسم .github/workflows/build.yml والصق هذا المحتوى
+name: Build widget test APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Create project files
+        run: |
+          mkdir -p 'app'
+          cat > 'app/build.gradle' <<'EOF_INJAZ'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'app.injaz.widgettest'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId 'app.injaz.widgettest'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          EOF_INJAZ
+          mkdir -p 'app/src/main'
+          cat > 'app/src/main/AndroidManifest.xml' <<'EOF_INJAZ'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:label="@string/app_name"
+                  android:supportsRtl="true"
+                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <receiver
+                      android:name=".TestWidget"
+                      android:exported="true"
+                      android:label="@string/app_name">
+                      <intent-filter>
+                          <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.appwidget.provider"
+                          android:resource="@xml/widget_info" />
+                  </receiver>
+              </application>
+          </manifest>
+          EOF_INJAZ
+          mkdir -p 'app/src/main/java/app/injaz/widgettest'
+          cat > 'app/src/main/java/app/injaz/widgettest/MainActivity.java' <<'EOF_INJAZ'
+          package app.injaz.widgettest;
+
+          import android.app.Activity;
+          import android.appwidget.AppWidgetManager;
+          import android.content.ComponentName;
+          import android.os.Bundle;
+          import android.view.Gravity;
+          import android.view.View;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+          import android.widget.Toast;
+
+          public class MainActivity extends Activity {
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+
+                  int pad = (int) (24 * getResources().getDisplayMetrics().density);
+                  LinearLayout box = new LinearLayout(this);
+                  box.setOrientation(LinearLayout.VERTICAL);
+                  box.setGravity(Gravity.CENTER);
+                  box.setPadding(pad, pad, pad, pad);
+                  box.setBackgroundColor(0xFF061A18);
+                  box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+
+                  TextView text = new TextView(this);
+                  text.setText(R.string.main_text);
+                  text.setTextColor(0xFFE7F2EE);
+                  text.setTextSize(18);
+                  text.setGravity(Gravity.CENTER);
+                  text.setLineSpacing(0, 1.3f);
+
+                  Button add = new Button(this);
+                  add.setText(R.string.add_widget);
+                  add.setOnClickListener(v -> {
+                      AppWidgetManager manager = getSystemService(AppWidgetManager.class);
+                      if (manager != null && manager.isRequestPinAppWidgetSupported()) {
+                          manager.requestPinAppWidget(new ComponentName(this, TestWidget.class), null, null);
+                      } else {
+                          Toast.makeText(this, R.string.manual_hint, Toast.LENGTH_LONG).show();
+                      }
+                  });
+
+                  box.addView(text);
+                  box.addView(add);
+                  setContentView(box);
+              }
+          }
+          EOF_INJAZ
+          mkdir -p 'app/src/main/java/app/injaz/widgettest'
+          cat > 'app/src/main/java/app/injaz/widgettest/TestWidget.java' <<'EOF_INJAZ'
+          package app.injaz.widgettest;
+
+          import android.app.PendingIntent;
+          import android.appwidget.AppWidgetManager;
+          import android.appwidget.AppWidgetProvider;
+          import android.content.ComponentName;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.view.View;
+          import android.widget.RemoteViews;
+
+          public class TestWidget extends AppWidgetProvider {
+              static final String ACTION_TOGGLE = "app.injaz.widgettest.TOGGLE";
+
+              @Override
+              public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
+                  for (int id : ids) {
+                      manager.updateAppWidget(id, build(context));
+                  }
+              }
+
+              @Override
+              public void onReceive(Context context, Intent intent) {
+                  super.onReceive(context, intent);
+                  if (ACTION_TOGGLE.equals(intent.getAction())) {
+                      SharedPreferences p = context.getSharedPreferences("w", Context.MODE_PRIVATE);
+                      p.edit().putBoolean("done", !p.getBoolean("done", false)).apply();
+                      AppWidgetManager manager = AppWidgetManager.getInstance(context);
+                      int[] ids = manager.getAppWidgetIds(new ComponentName(context, TestWidget.class));
+                      for (int id : ids) {
+                          manager.updateAppWidget(id, build(context));
+                      }
+                  }
+              }
+
+              static RemoteViews build(Context context) {
+                  boolean done = context.getSharedPreferences("w", Context.MODE_PRIVATE).getBoolean("done", false);
+                  RemoteViews v = new RemoteViews(context.getPackageName(), R.layout.widget);
+
+                  if (done) {
+                      v.setTextViewText(R.id.title, context.getString(R.string.task_done));
+                      v.setTextViewText(R.id.meta, context.getString(R.string.meta_done));
+                      v.setViewVisibility(R.id.checkmark, View.INVISIBLE);
+                  } else {
+                      v.setTextViewText(R.id.title, context.getString(R.string.task_title));
+                      v.setTextViewText(R.id.meta, context.getString(R.string.meta_todo));
+                      v.setViewVisibility(R.id.checkmark, View.VISIBLE);
+                  }
+
+                  int flags = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
+                  PendingIntent open = PendingIntent.getActivity(context, 0, new Intent(context, MainActivity.class), flags);
+                  Intent toggle = new Intent(context, TestWidget.class).setAction(ACTION_TOGGLE);
+                  PendingIntent toggleIntent = PendingIntent.getBroadcast(context, 1, toggle, flags);
+
+                  v.setOnClickPendingIntent(R.id.root, open);
+                  v.setOnClickPendingIntent(R.id.add, open);
+                  v.setOnClickPendingIntent(R.id.check, toggleIntent);
+                  return v;
+              }
+          }
+          EOF_INJAZ
+          mkdir -p 'app/src/main/res/drawable'
+          cat > 'app/src/main/res/drawable/check.xml' <<'EOF_INJAZ'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp"
+              android:height="24dp"
+              android:viewportWidth="24"
+              android:viewportHeight="24">
+              <path
+                  android:pathData="M5,12.5 L9.5,17 L19,7.5"
+                  android:strokeColor="#2F6FBE"
+                  android:strokeWidth="3"
+                  android:strokeLineCap="round"
+                  android:strokeLineJoin="round"
+                  android:fillColor="#00000000" />
+          </vector>
+          EOF_INJAZ
+          mkdir -p 'app/src/main/res/drawable'
+          cat > 'app/src/main/res/drawable/check_box.xml' <<'EOF_INJAZ'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="#FFFFFF" />
+              <corners android:radius="8dp" />
+          </shape>
+          EOF_INJAZ
+          mkdir -p 'app/src/main/res/drawable'
+          cat > 'app/src/main/res/drawable/glass_btn.xml' <<'EOF_INJAZ'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="#33FFFFFF" />
+              <corners android:radius="99dp" />
+              <stroke android:width="1dp" android:color="#80FFFFFF" />
+          </shape>
+          EOF_INJAZ
+          mkdir -p 'app/src/main/res/drawable'
+          cat > 'app/src/main/res/drawable/ic_fg.xml' <<'EOF_INJAZ'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="48"
+              android:viewportHeight="48">
+              <group
+                  android:pivotX="24"
+                  android:pivotY="24"
+                  android:scaleX="0.62"
+                  android:scaleY="0.62">
+                  <path
+                      android:pathData="M30.5,6.15 A19,19 0 1,1 9.03,12.3"
+                      android:strokeColor="#E8B04B"
+                      android:strokeWidth="5"
+                      android:strokeLineCap="round"
+                      android:fillColor="#00000000" />
+                  <path
+                      android:pathData="M15,25 L21,31 L33,17"
+                      android:strokeColor="#2FB67C"
+                      android:strokeWidth="5"
+                      android:strokeLineCap="round"
+                      android:strokeLineJoin="round"
+                      android:fillColor="#00000000" />
+                  <path
+                      android:pathData="M38,6 A3,3 0 1,0 38,12 A3,3 0 1,0 38,6 Z"
+                      android:fillColor="#E8B04B" />
+              </group>
+          </vector>
+          EOF_INJAZ
+          mkdir -p 'app/src/main/res/drawable'
+          cat > 'app/src/main/res/drawable/mosque.xml' <<'EOF_INJAZ'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="160dp"
+              android:height="90dp"
+              android:viewportWidth="160"
+              android:viewportHeight="90">
+              <path android:fillColor="#57163E80" android:pathData="M14,90 L14,48 L19,32 L24,48 L24,90 Z" />
+              <path android:fillColor="#57163E80" android:pathData="M11,50 L27,50 L27,53 L11,53 Z" />
+              <path android:fillColor="#57163E80" android:pathData="M26,90 L26,80 A10,10 0 0,1 46,80 L46,90 Z" />
+              <path android:fillColor="#57163E80" android:pathData="M44,90 L44,70 A30,30 0 0,1 104,70 L104,90 Z" />
+              <path android:fillColor="#57163E80" android:pathData="M73,22 L75,22 L75,32 L73,32 Z" />
+              <path android:fillColor="#57163E80" android:pathData="M74,19 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0 Z" />
+              <path android:fillColor="#57163E80" android:pathData="M108,90 L108,74 A15,15 0 0,1 138,74 L138,90 Z" />
+              <path android:fillColor="#57163E80" android:pathData="M146,90 L146,52 L151,34 L156,52 L156,90 Z" />
+              <path android:fillColor="#57163E80" android:pathData="M143,54 L159,54 L159,57 L143,57 Z" />
+          </vector>
+          EOF_INJAZ
+          mkdir -p 'app/src/main/res/drawable'
+          cat > 'app/src/main/res/drawable/pill_beige.xml' <<'EOF_INJAZ'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="#F6DFB5" />
+              <corners android:radius="99dp" />
+          </shape>
+          EOF_INJAZ
+          mkdir -p 'app/src/main/res/drawable'
+          cat > 'app/src/main/res/drawable/pill_bg.xml' <<'EOF_INJAZ'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="#38FFFFFF" />
+              <corners android:radius="99dp" />
+              <stroke android:width="1dp" android:color="#66FFFFFF" />
+          </shape>
+          EOF_INJAZ
+          mkdir -p 'app/src/main/res/drawable'
+          cat > 'app/src/main/res/drawable/plus_circle.xml' <<'EOF_INJAZ'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="20dp"
+              android:height="20dp"
+              android:viewportWidth="20"
+              android:viewportHeight="20">
+              <path
+                  android:pathData="M10,1.8 A8.2,8.2 0 1,1 10,18.2 A8.2,8.2 0 1,1 10,1.8 Z"
+                  android:strokeColor="#FFFFFF"
+                  android:strokeWidth="1.6"
+                  android:fillColor="#00000000" />
+              <path
+                  android:pathData="M10,6 L10,14 M6,10 L14,10"
+                  android:strokeColor="#FFFFFF"
+                  android:strokeWidth="1.6"
+                  android:strokeLineCap="round"
+                  android:fillColor="#00000000" />
+          </vector>
+          EOF_INJAZ
+          mkdir -p 'app/src/main/res/drawable'
+          cat > 'app/src/main/res/drawable/sun.xml' <<'EOF_INJAZ'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+              <gradient
+                  android:type="radial"
+                  android:gradientRadius="30dp"
+                  android:startColor="#FFFFFAE0"
+                  android:centerColor="#FFFFE08A"
+                  android:endColor="#00FFE08A" />
+          </shape>
+          EOF_INJAZ
+          mkdir -p 'app/src/main/res/drawable'
+          cat > 'app/src/main/res/drawable/widget_bg.xml' <<'EOF_INJAZ'
+          <?xml version="1.0" encoding="utf-8"?>
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item>
+                  <shape android:shape="rectangle">
+                      <gradient
+                          android:type="linear"
+                          android:angle="315"
+                          android:startColor="#7DBCF2"
+                          android:centerColor="#4B95DC"
+                          android:endColor="#2D6FC0" />
+                      <corners android:radius="26dp" />
+                      <stroke android:width="1dp" android:color="#66FFFFFF" />
+                  </shape>
+              </item>
+              <item>
+                  <shape android:shape="rectangle">
+                      <gradient
+                          android:type="linear"
+                          android:angle="270"
+                          android:startColor="#33FFFFFF"
+                          android:endColor="#00FFFFFF" />
+                      <corners android:radius="26dp" />
+                  </shape>
+              </item>
+          </layer-list>
+          EOF_INJAZ
+          mkdir -p 'app/src/main/res/layout'
+          cat > 'app/src/main/res/layout/widget.xml' <<'EOF_INJAZ'
+          <?xml version="1.0" encoding="utf-8"?>
+          <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:id="@+id/root"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:layoutDirection="rtl"
+              android:background="@drawable/widget_bg">
+
+              <ImageView
+                  android:layout_width="60dp"
+                  android:layout_height="60dp"
+                  android:layout_gravity="top|left"
+                  android:layout_marginLeft="10dp"
+                  android:layout_marginTop="4dp"
+                  android:importantForAccessibility="no"
+                  android:src="@drawable/sun" />
+
+              <ImageView
+                  android:layout_width="150dp"
+                  android:layout_height="84dp"
+                  android:layout_gravity="bottom|left"
+                  android:layout_marginLeft="8dp"
+                  android:layout_marginBottom="6dp"
+                  android:importantForAccessibility="no"
+                  android:scaleType="fitStart"
+                  android:src="@drawable/mosque" />
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:orientation="vertical"
+                  android:paddingLeft="14dp"
+                  android:paddingTop="10dp"
+                  android:paddingRight="14dp"
+                  android:paddingBottom="10dp">
+
+                  <LinearLayout
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:background="@drawable/pill_bg"
+                      android:gravity="center_vertical"
+                      android:orientation="horizontal"
+                      android:paddingLeft="12dp"
+                      android:paddingTop="3dp"
+                      android:paddingRight="12dp"
+                      android:paddingBottom="3dp">
+
+                      <TextView
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:text="@string/brand"
+                          android:textColor="#FFFFFF"
+                          android:textSize="12sp"
+                          android:textStyle="bold"
+                          android:shadowColor="#4D002459" android:shadowDx="0" android:shadowDy="1" android:shadowRadius="2" />
+
+                      <FrameLayout
+                          android:layout_width="1dp"
+                          android:layout_height="12dp"
+                          android:layout_marginLeft="8dp"
+                          android:layout_marginRight="8dp"
+                          android:background="#99FFFFFF" />
+
+                      <TextView
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:text="@string/streak"
+                          android:textColor="#FFFFFF"
+                          android:textSize="12sp"
+                          android:textStyle="bold"
+                          android:shadowColor="#4D002459" android:shadowDx="0" android:shadowDy="1" android:shadowRadius="2" />
+                  </LinearLayout>
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="0dp"
+                      android:layout_marginTop="4dp"
+                      android:layout_weight="1"
+                      android:orientation="horizontal">
+
+                      <LinearLayout
+                          android:layout_width="104dp"
+                          android:layout_height="match_parent"
+                          android:orientation="vertical">
+
+                          <LinearLayout
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:gravity="center_vertical"
+                              android:orientation="horizontal">
+
+                              <TextView
+                                  android:layout_width="wrap_content"
+                                  android:layout_height="wrap_content"
+                                  android:text="🕌"
+                                  android:textSize="13sp" />
+
+                              <TextView
+                                  android:layout_width="wrap_content"
+                                  android:layout_height="wrap_content"
+                                  android:layout_marginStart="4dp"
+                                  android:text="@string/prayer_name"
+                                  android:textColor="#FFFFFF"
+                                  android:textSize="14sp"
+                                  android:textStyle="bold"
+                                  android:shadowColor="#4D002459" android:shadowDx="0" android:shadowDy="1" android:shadowRadius="2" />
+                          </LinearLayout>
+
+                          <TextView
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:includeFontPadding="false"
+                              android:text="@string/prayer_time"
+                              android:textColor="#FFFFFF"
+                              android:textSize="24sp"
+                              android:textStyle="bold"
+                              android:shadowColor="#4D002459" android:shadowDx="0" android:shadowDy="1" android:shadowRadius="2" />
+
+                          <TextView
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:layout_marginTop="3dp"
+                              android:background="@drawable/pill_beige"
+                              android:paddingLeft="9dp"
+                              android:paddingTop="2dp"
+                              android:paddingRight="9dp"
+                              android:paddingBottom="2dp"
+                              android:text="@string/prayer_left"
+                              android:textColor="#7A4A12"
+                              android:textSize="11sp"
+                              android:textStyle="bold" />
+
+                          <TextView
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:layout_marginTop="4dp"
+                              android:text="@string/tagline"
+                              android:textColor="#FFFFFF"
+                              android:textSize="10sp"
+                              android:shadowColor="#4D002459" android:shadowDx="0" android:shadowDy="1" android:shadowRadius="2" />
+                      </LinearLayout>
+
+                      <FrameLayout
+                          android:layout_width="1dp"
+                          android:layout_height="match_parent"
+                          android:layout_marginLeft="8dp"
+                          android:layout_marginRight="8dp"
+                          android:background="#66FFFFFF" />
+
+                      <LinearLayout
+                          android:layout_width="0dp"
+                          android:layout_height="match_parent"
+                          android:layout_weight="1"
+                          android:orientation="vertical">
+
+                          <LinearLayout
+                              android:layout_width="match_parent"
+                              android:layout_height="wrap_content"
+                              android:orientation="horizontal">
+
+                              <FrameLayout
+                                  android:id="@+id/check"
+                                  android:layout_width="26dp"
+                                  android:layout_height="26dp"
+                                  android:background="@drawable/check_box">
+
+                                  <ImageView
+                                      android:id="@+id/checkmark"
+                                      android:layout_width="18dp"
+                                      android:layout_height="18dp"
+                                      android:layout_gravity="center"
+                                      android:importantForAccessibility="no"
+                                      android:src="@drawable/check" />
+                              </FrameLayout>
+
+                              <TextView
+                                  android:id="@+id/title"
+                                  android:layout_width="0dp"
+                                  android:layout_height="wrap_content"
+                                  android:layout_marginStart="8dp"
+                                  android:layout_weight="1"
+                                  android:ellipsize="end"
+                                  android:maxLines="2"
+                                  android:text="@string/task_title"
+                                  android:textColor="#FFFFFF"
+                                  android:textSize="15sp"
+                                  android:textStyle="bold"
+                                  android:shadowColor="#4D002459" android:shadowDx="0" android:shadowDy="1" android:shadowRadius="2" />
+                          </LinearLayout>
+
+                          <TextView
+                              android:id="@+id/meta"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:layout_marginTop="4dp"
+                              android:maxLines="1"
+                              android:ellipsize="end"
+                              android:text="@string/meta_todo"
+                              android:textColor="#EBFFFFFF"
+                              android:textSize="10sp"
+                              android:shadowColor="#4D002459" android:shadowDx="0" android:shadowDy="1" android:shadowRadius="2" />
+
+                          <FrameLayout
+                              android:layout_width="match_parent"
+                              android:layout_height="0dp"
+                              android:layout_weight="1" />
+
+                          <LinearLayout
+                              android:id="@+id/add"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:layout_gravity="left"
+                              android:background="@drawable/glass_btn"
+                              android:gravity="center_vertical"
+                              android:orientation="horizontal"
+                              android:paddingLeft="12dp"
+                              android:paddingTop="5dp"
+                              android:paddingRight="12dp"
+                              android:paddingBottom="5dp">
+
+                              <ImageView
+                                  android:layout_width="16dp"
+                                  android:layout_height="16dp"
+                                  android:importantForAccessibility="no"
+                                  android:src="@drawable/plus_circle" />
+
+                              <TextView
+                                  android:layout_width="wrap_content"
+                                  android:layout_height="wrap_content"
+                                  android:layout_marginStart="6dp"
+                                  android:text="@string/add_task"
+                                  android:textColor="#FFFFFF"
+                                  android:textSize="12sp"
+                                  android:textStyle="bold" />
+                          </LinearLayout>
+                      </LinearLayout>
+                  </LinearLayout>
+              </LinearLayout>
+          </FrameLayout>
+          EOF_INJAZ
+          mkdir -p 'app/src/main/res/mipmap-anydpi-v26'
+          cat > 'app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml' <<'EOF_INJAZ'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_bg" />
+              <foreground android:drawable="@drawable/ic_fg" />
+          </adaptive-icon>
+          EOF_INJAZ
+          mkdir -p 'app/src/main/res/values'
+          cat > 'app/src/main/res/values/colors.xml' <<'EOF_INJAZ'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_bg">#061A18</color>
+          </resources>
+          EOF_INJAZ
+          mkdir -p 'app/src/main/res/values'
+          cat > 'app/src/main/res/values/strings.xml' <<'EOF_INJAZ'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">إنجاز (تجريبي)</string>
+              <string name="main_text">ودجت إنجاز التجريبي\n\nاضغط الزر تحت لإضافته للشاشة الرئيسية، أو اضغط مطوّلاً على الشاشة الرئيسية ← الودجتات ← إنجاز</string>
+              <string name="add_widget">أضف الودجت للشاشة الرئيسية</string>
+              <string name="manual_hint">اضغط مطوّلاً على الشاشة الرئيسية ثم الودجتات ثم إنجاز</string>
+              <string name="widget_desc">ودجت تجريبي لتجربة الفكرة</string>
+              <string name="brand">إنجاز 🚀</string>
+              <string name="streak">متتالي 5 أيام 🔥</string>
+              <string name="prayer_name">الظهر</string>
+              <string name="prayer_time">12:15 م</string>
+              <string name="prayer_left">متبقي 01:24</string>
+              <string name="tagline">✨ أنجز قبل الأذان!</string>
+              <string name="task_title">مراجعة درس الكيمياء والفيزياء</string>
+              <string name="task_done">أحسنت! أنجزت المهمة 🎉</string>
+              <string name="meta_todo">⏳ متبقي 45 دقيقة  |  ⭐ 45/60 نقطة</string>
+              <string name="meta_done">⏳ ما بقي شي  |  ⭐ 55/60 نقطة</string>
+              <string name="add_task">مهمة</string>
+          </resources>
+          EOF_INJAZ
+          mkdir -p 'app/src/main/res/xml'
+          cat > 'app/src/main/res/xml/widget_info.xml' <<'EOF_INJAZ'
+          <?xml version="1.0" encoding="utf-8"?>
+          <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+              android:minWidth="250dp"
+              android:minHeight="110dp"
+              android:minResizeWidth="180dp"
+              android:minResizeHeight="100dp"
+              android:targetCellWidth="4"
+              android:targetCellHeight="2"
+              android:updatePeriodMillis="0"
+              android:initialLayout="@layout/widget"
+              android:previewLayout="@layout/widget"
+              android:resizeMode="horizontal|vertical"
+              android:widgetCategory="home_screen"
+              android:description="@string/widget_desc" />
+          EOF_INJAZ
+          cat > 'build.gradle' <<'EOF_INJAZ'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          EOF_INJAZ
+          cat > 'gradle.properties' <<'EOF_INJAZ'
+          org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
+          android.useAndroidX=false
+          android.nonTransitiveRClass=true
+          EOF_INJAZ
+          cat > 'settings.gradle' <<'EOF_INJAZ'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "InjazWidgetTest"
+          include ':app'
+          EOF_INJAZ
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: injaz-widget-test-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: widget-test
+          name: Injaz widget test
+          body: حمّل app-debug.apk وركّبه ثم أضف الودجت من قائمة الودجتات.
+          files: app/build/outputs/apk/debug/app-debug.apk
